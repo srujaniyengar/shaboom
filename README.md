@@ -1,0 +1,1 @@
+# A simple cli-SHA256 hash tool :)
