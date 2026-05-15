@@ -103,19 +103,25 @@ static void sha256_update(sha256_ctx *ctx, const uint8_t *data, size_t len) {
 }
 
 static void sha256_finalize(sha256_ctx *ctx, uint8_t *digest) {
-	uint8_t padding[SHA256_BLOCK_SIZE] = {0x80};
-	size_t msg_len = ctx->bit_length / 8;
-	size_t pad_len = (msg_len % SHA256_BLOCK_SIZE < 56) ?
-		(56 - msg_len % SHA256_BLOCK_SIZE) : (120 - msg_len % SHA256_BLOCK_SIZE);
+	uint64_t final_bit_length = ctx->bit_length;
 
-	sha256_update(ctx, padding, pad_len);
+	// Append 0x80 byte
+	ctx->buffer[ctx->buffer_len++] = 0x80;
 
-	// Append original length as big-endian 64-bit
-	uint8_t len_block[8];
-	for (int i = 0; i < 8; i++) {
-		len_block[i] = (ctx->bit_length >> (56 - i * 8)) & 0xff;
+	// Append zeros until we reach 56 bytes mod 64
+	while ((ctx->buffer_len % SHA256_BLOCK_SIZE) != 56) {
+		ctx->buffer[ctx->buffer_len++] = 0x00;
 	}
-	sha256_update(ctx, len_block, 8);
+
+	// Append length as big-endian 64-bit
+	for (int i = 0; i < 8; i++) {
+		ctx->buffer[ctx->buffer_len++] = (final_bit_length >> (56 - i * 8)) & 0xff;
+	}
+
+	// Process the final block(s)
+	for (size_t i = 0; i < ctx->buffer_len; i += SHA256_BLOCK_SIZE) {
+		sha256_process_block(ctx, ctx->buffer + i);
+	}
 
 	// Output digest
 	for (int i = 0; i < 8; i++) {
@@ -125,6 +131,13 @@ static void sha256_finalize(sha256_ctx *ctx, uint8_t *digest) {
 		digest[i * 4 + 2] = (h >> 8) & 0xff;
 		digest[i * 4 + 3] = h & 0xff;
 	}
+}
+
+void hash_bytes(const uint8_t *data, size_t len, uint8_t *digest) {
+	sha256_ctx ctx;
+	sha256_init(&ctx);
+	sha256_update(&ctx, data, len);
+	sha256_finalize(&ctx, digest);
 }
 
 int hash_file(const char *filepath) {
